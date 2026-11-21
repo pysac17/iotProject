@@ -31,6 +31,21 @@
       <p id="error-msg" class="error" hidden></p>
     </section>
 
+    <!-- AI advice: made once a day by server/ai_job.js from the day's summary -->
+    <section class="card" id="advice-card">
+      <div class="card-head">
+        <h2>Advice for today</h2>
+        <select id="advice-day" aria-label="Choose a day" hidden></select>
+      </div>
+      <p id="advice-empty" class="muted">No advice yet. The server writes it once a day from the previous day's data.</p>
+      <div id="advice-body" hidden>
+        <p class="advice-headline" id="advice-headline"></p>
+        <ol class="tips" id="advice-tips"></ol>
+        <div class="chips" id="advice-stats"></div>
+        <p class="muted small" id="advice-source"></p>
+      </div>
+    </section>
+
     <!-- Reliability: service levels, uptime, delivery, gaps, reboots, server downtime -->
     <section class="card" id="reliability-card">
       <div class="card-head">

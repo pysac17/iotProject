@@ -152,3 +152,13 @@ tr.unexplained td { background: #fff5f4; }
 .muted { color: #57606a; }
 .small { font-size: 0.85rem; }
 .error { color: #a40e26; margin: 12px 0 0; }
+
+/* ---------- AI advice ---------- */
+#advice-day { font: inherit; font-size: 0.9rem; padding: 4px 8px; border: 1px solid #d0d7de; border-radius: 8px; background: #fff; }
+.advice-headline { margin: 0 0 12px; font-size: 1.15rem; font-weight: 600; }
+.tips { margin: 0; padding-left: 22px; display: grid; gap: 10px; }
+.tips li strong { display: block; }
+.tips li span { color: #3d444d; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px; }
+.chip { padding: 4px 10px; border-radius: 999px; background: #f6f8fa; border: 1px solid #eaeef2; font-size: 0.85rem; }
+.chip b { font-weight: 700; }

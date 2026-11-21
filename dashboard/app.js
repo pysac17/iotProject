@@ -2,6 +2,7 @@
 //   /api/latest       live temperature, online status, Wi-Fi and RAM   (every 5 s)
 //   /api/history      temperature, Wi-Fi and RAM charts for 1 h / 24 h / 72 h
 //   /api/reliability  uptime, delivery, gaps, reboots, server downtime (every 60 s)
+//   /api/advice       daily AI advice written by server/ai_job.js         (every 10 min)
 // All chart times use the device timestamp `ts` (when the reading was taken), so
 // readings that arrive late after an outage land in their correct place.
 // Open with ?device=<id> to look at another device (e.g. the test_api.sh device).
@@ -220,6 +221,59 @@ async function refreshReliability() {
     : "";
 }
 
+// ---------- AI advice ----------
+
+let adviceDays = [];
+
+async function refreshAdvice() {
+  let data;
+  try { data = await getJson("/api/advice?device=" + q(DEVICE) + "&days=14"); }
+  catch (err) { return; }   // keep whatever is shown; the panel says "No advice yet" until the first run
+  adviceDays = data.advice || [];
+  const select = $("advice-day");
+  const keep = select.value;
+  select.innerHTML = adviceDays.map(a => '<option value="' + a.date + '">' + escapeHtml(formatDay(a.date)) + "</option>").join("");
+  select.hidden = adviceDays.length < 2;
+  if (adviceDays.some(a => a.date === keep)) select.value = keep;
+  showAdvice(adviceDays.find(a => a.date === select.value) || adviceDays[0]);
+}
+
+function formatDay(date) {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+}
+
+function showAdvice(a) {
+  $("advice-empty").hidden = !!a;
+  $("advice-body").hidden = !a;
+  if (!a) return;
+  // Advice is written from one day's data and meant for the next day
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  const yDate = y.getFullYear() + "-" + String(y.getMonth() + 1).padStart(2, "0") + "-" + String(y.getDate()).padStart(2, "0");
+  document.querySelector("#advice-card h2").textContent = a.date === yDate ? "Advice for today" : "Advice after " + formatDay(a.date);
+  $("advice-headline").textContent = a.advice.headline;
+  $("advice-tips").innerHTML = a.advice.tips.map(t => "<li><strong>" + escapeHtml(t.title) + "</strong><span>" + escapeHtml(t.detail) + "</span></li>").join("");
+
+  const s = a.summary;
+  const chip = (label, value) => value == null ? "" : '<span class="chip">' + escapeHtml(label) + " <b>" + escapeHtml(value) + "</b></span>";
+  $("advice-stats").innerHTML =
+    chip("Focused", s.focused_min + " of " + s.desk_time_min + " min") +
+    chip("Longest focus block", s.longest_focus_block_min + " min") +
+    chip("Breaks", s.breaks_taken) +
+    chip("Longest without a break", s.longest_without_break_min + " min") +
+    chip("Distractions", s.distractions_logged) +
+    chip("Most focused hour", s.most_focused_hour) +
+    (s.temp_c ? chip("Desk temp", s.temp_c.min + "–" + s.temp_c.max + " °C") : "");
+
+  const by = a.source === "rules" ? "rule-based tips (no LLM key set" + (a.error ? ", or the LLM call failed" : "") + ")"
+    : "an LLM (" + a.source + (a.model ? ", " + a.model : "") + ")";
+  $("advice-source").textContent = "Based on " + formatDay(a.date) + (s.partial_day ? " (part of the day)" : "") +
+    ", " + s.data_coverage_pct + "% of readings received. Written by " + by + " at " +
+    new Date(a.generated_at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) + ".";
+}
+
+$("advice-day").addEventListener("change", e => showAdvice(adviceDays.find(a => a.date === e.target.value)));
+
 // ---------- history charts ----------
 
 // Average readings into buckets of `stepS` seconds. A bucket whose values are all
@@ -371,7 +425,9 @@ charts.heap = makeChart("heap-chart", "Free RAM", "#1a7f37", "KB", false);
 
 refreshLatest();
 refreshReliability();
+refreshAdvice();
 setRange("1h");
 setInterval(refreshLatest, LATEST_EVERY_MS);
 setInterval(refreshReliability, RELIABILITY_EVERY_MS);
+setInterval(refreshAdvice, 10 * 60000);
 setInterval(updateLastSeen, 1000);

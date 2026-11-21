@@ -3,6 +3,7 @@
 //   GET  /api/latest     latest reading + online/offline   ?device=g20-desk-01
 //   GET  /api/history    readings + events for charts       ?device=g20-desk-01&minutes=60
 //   GET  /api/reliability uptime, expected vs received, gaps  ?device=g20-desk-01&hours=72&interval=10
+//   GET  /api/advice     daily AI advice (Person 3, ai_job.js)  ?device=g20-desk-01&days=7
 //   GET  /health         server check
 //   GET  /               the dashboard (files in ../dashboard)
 // No npm packages needed: run with `node server.js` (Node 18+).
@@ -11,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const db = require('./db');
 const { analyze } = require('./reliability');
+const aiJob = require('./ai_job');
 
 // ---------- config from server/.env (simple KEY=value lines) ----------
 const envFile = path.join(__dirname, '.env');
@@ -161,6 +163,15 @@ function handleReliability(res, url) {
   return send(res, 200, { ok: true, ...result });
 }
 
+// Person 3: saved daily advice, newest day first (the LLM runs once a day, never per request)
+function handleAdvice(res, url) {
+  const device = url.searchParams.get('device') || db.devices()[0];
+  if (!device) return send(res, 404, { ok: false, error: 'no devices yet' });
+  const days = Math.min(Math.max(Number(url.searchParams.get('days')) || 7, 1), 60);
+  const advice = aiJob.readAdvice(device, days);
+  return send(res, 200, { ok: true, device, latest: advice[0] || null, advice });
+}
+
 // ---------- dashboard files (dashboard/ folder), served at / ----------
 const DASHBOARD_DIR = path.join(__dirname, '..', 'dashboard');
 const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css' };
@@ -182,6 +193,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/latest') return handleLatest(res, url);
     if (req.method === 'GET' && url.pathname === '/api/history') return handleHistory(res, url);
     if (req.method === 'GET' && url.pathname === '/api/reliability') return handleReliability(res, url);
+    if (req.method === 'GET' && url.pathname === '/api/advice') return handleAdvice(res, url);
     if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, uptime_s: Math.round(process.uptime()) });
     return send(res, 404, { ok: false, error: 'not found' });
   } catch (e) {
@@ -198,6 +210,12 @@ server.listen(PORT, () => {
 
 // Heartbeat: lets the reliability report tell "server down" apart from "device down".
 setInterval(() => db.logServer('alive'), HEARTBEAT_MS).unref();
+
+// Person 3: daily AI advice. Every 10 min, make yesterday's advice for any device that has none yet,
+// so it runs once a day per device (shortly after midnight, or soon after the server starts).
+const runAdvice = () => aiJob.runDaily().catch(e => console.error('ai_job:', e.message));
+setTimeout(runAdvice, 30 * 1000).unref();
+setInterval(runAdvice, 10 * 60 * 1000).unref();
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => { db.logServer('stop', { signal: sig }); process.exit(0); });
 }
