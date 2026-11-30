@@ -4,6 +4,7 @@
 //   GET  /api/history    readings + events for charts       ?device=g20-desk-01&minutes=60
 //   GET  /api/reliability uptime, expected vs received, gaps  ?device=g20-desk-01&hours=72&interval=10
 //   GET  /api/advice     daily AI advice (Person 3, ai_job.js)  ?device=g20-desk-01&days=7
+//   GET  /api/days       one row per day for the focus calendar    ?device=g20-desk-01&days=28
 //   GET  /health         server check
 //   GET  /               the dashboard (files in ../dashboard)
 // Security: device key (X-Device-Key), ATECC608A signature (X-Signature, see security.js),
@@ -207,6 +208,25 @@ function handleAdvice(res, url) {
   return send(res, 200, { ok: true, device, latest: advice[0] || null, advice });
 }
 
+// Person 3: one row per local day for the focus calendar (same daily summary the AI job uses)
+function handleDays(res, url) {
+  const device = url.searchParams.get('device') || db.devices()[0];
+  if (!device) return send(res, 404, { ok: false, error: 'no devices yet' });
+  const n = Math.min(Math.max(Number(url.searchParams.get('days')) || 28, 1), 90);
+  const out = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i);
+    const date = aiJob.localDate(d.getTime());
+    const s = aiJob.summarizeDay(device, date);
+    out.push(s.empty ? { date, has_data: false } : {
+      date, has_data: true, desk_time_min: s.desk_time_min, focused_min: s.focused_min, restless_min: s.restless_min,
+      longest_focus_block_min: s.longest_focus_block_min, deep_focus_blocks: s.deep_focus_blocks_25min_plus,
+      breaks_taken: s.breaks_taken, distractions: s.distractions_logged, coverage_pct: s.data_coverage_pct,
+    });
+  }
+  return send(res, 200, { ok: true, device, days: out });
+}
+
 // ---------- dashboard files (dashboard/ folder), served at / ----------
 const DASHBOARD_DIR = path.join(__dirname, '..', 'dashboard');
 const STATIC = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css' };
@@ -229,6 +249,7 @@ async function handle(req, res) {
     if (req.method === 'GET' && url.pathname === '/api/history') return handleHistory(res, url);
     if (req.method === 'GET' && url.pathname === '/api/reliability') return handleReliability(res, url);
     if (req.method === 'GET' && url.pathname === '/api/advice') return handleAdvice(res, url);
+    if (req.method === 'GET' && url.pathname === '/api/days') return handleDays(res, url);
     if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, uptime_s: Math.round(process.uptime()), https: !!tlsServer, registered_boards: security.keys().size });
     return send(res, 404, { ok: false, error: 'not found' });
   } catch (e) {

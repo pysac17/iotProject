@@ -28,7 +28,31 @@
           <p id="live-health" class="muted small"></p>
         </div>
       </div>
+      <div class="focus-row">
+        <div class="focus-state">
+          <p class="muted small">Focus state</p>
+          <span id="focus-badge" class="focus-badge focus-unknown">--</span>
+        </div>
+        <div class="stat"><p class="stat-value" id="live-session">--</p><p class="stat-label">Session time</p></div>
+        <div class="stat"><p class="stat-value" id="live-light">--</p><p class="stat-label">Light</p></div>
+        <div class="stat"><p class="stat-value" id="live-motion">--</p><p class="stat-label">Motion (last 10 s)</p></div>
+      </div>
       <p id="error-msg" class="error" hidden></p>
+    </section>
+
+    <!-- Focus calendar: one square per day, darker = more focused minutes -->
+    <section class="card" id="calendar-card">
+      <div class="card-head">
+        <h2>Focus streak</h2>
+        <p class="muted small" id="streak-text">Loading…</p>
+      </div>
+      <div class="cal-weekdays"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+      <div class="calendar" id="calendar"></div>
+      <div class="cal-legend muted small">
+        <span>Less</span><i class="lvl0"></i><i class="lvl1"></i><i class="lvl2"></i><i class="lvl3"></i><i class="lvl4"></i><span>More focused minutes</span>
+        <span class="cal-nodata"><i class="nodata"></i> no data</span>
+      </div>
+      <p class="muted small" id="calendar-detail">Hover or tap a day for its numbers. A streak day has at least one 25-minute focus block.</p>
     </section>
 
     <!-- AI advice: made once a day by server/ai_job.js from the day's summary -->
@@ -118,18 +142,32 @@
       </div>
     </section>
 
-    <!-- History: temperature over the chosen time range -->
+    <!-- History: focus state, temperature, light and motion over the chosen time range -->
     <section class="card">
       <div class="card-head">
-        <h2>Temperature</h2>
+        <h2>Environment and focus trends</h2>
         <div class="range" role="group" aria-label="Time range">
           <button type="button" data-range="1h" class="active">1 h</button>
           <button type="button" data-range="24h">24 h</button>
           <button type="button" data-range="72h">72 h</button>
         </div>
       </div>
+      <h3>Focus state over time</h3>
+      <div class="timeline" id="state-timeline"></div>
+      <div class="timeline-legend muted small"><span><i class="st-focused"></i>Focused</span><span><i class="st-restless"></i>Restless</span><span><i class="st-away"></i>Away</span><span><i class="st-none"></i>No data</span></div>
+      <h3>Temperature (°C)</h3>
       <div class="chart-box">
         <canvas id="temp-chart"></canvas>
+      </div>
+      <div class="two-col">
+        <div>
+          <h3>Light (%)</h3>
+          <div class="chart-box small-chart"><canvas id="light-chart"></canvas></div>
+        </div>
+        <div>
+          <h3>Motion (mg RMS)</h3>
+          <div class="chart-box small-chart"><canvas id="motion-chart"></canvas></div>
+        </div>
       </div>
       <p class="muted small" id="history-note"></p>
     </section>

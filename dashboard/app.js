@@ -3,6 +3,7 @@
 //   /api/history      temperature, Wi-Fi and RAM charts for 1 h / 24 h / 72 h
 //   /api/reliability  uptime, delivery, gaps, reboots, server downtime (every 60 s)
 //   /api/advice       daily AI advice written by server/ai_job.js         (every 10 min)
+//   /api/days         one row per day for the focus calendar              (every 10 min)
 // All chart times use the device timestamp `ts` (when the reading was taken), so
 // readings that arrive late after an outage land in their correct place.
 // Open with ?device=<id> to look at another device (e.g. the test_api.sh device).
@@ -98,6 +99,7 @@ async function refreshLatest() {
     if (num(r.queued)) parts.push(r.queued + " queued");
     if (t === null) parts.push("temperature sensor not reporting");
     $("live-health").textContent = parts.join(" · ");
+    showLiveFocus(r, data.online);
 
     lastAgeS = data.age_s;
     lastFetchAt = Date.now();
@@ -123,6 +125,19 @@ async function refreshLatest() {
     }
     updateFreshnessSlo();
   }
+}
+
+// Focus state, session time, light and motion from the newest reading.
+// When the device is offline the values are the last ones it sent, and say so.
+const STATE_LABEL = { focused: "Focused", restless: "Restless", away: "Away" };
+function showLiveFocus(r, online) {
+  const st = STATE_LABEL[r.state] ? r.state : "unknown";
+  $("focus-badge").className = "focus-badge focus-" + (online ? st : "unknown");
+  $("focus-badge").textContent = (STATE_LABEL[st] || "--") + (online ? "" : " (last known)");
+  $("live-session").textContent = num(r.session_s) ? formatDuration(r.session_s) : "No session";
+  $("live-light").textContent = num(r.light_pct) === null ? "--" : r.light_pct + "%";
+  const rms = num(r.motion_rms_g);
+  $("live-motion").textContent = rms === null ? "--" : (rms * 1000).toFixed(0) + " mg" + (num(r.motion_spikes) ? ", " + r.motion_spikes + " bumps" : "");
 }
 
 // "How long ago" counts up every second between polls
@@ -274,6 +289,59 @@ function showAdvice(a) {
 
 $("advice-day").addEventListener("change", e => showAdvice(adviceDays.find(a => a.date === e.target.value)));
 
+// ---------- focus calendar ----------
+
+// Colour level from focused minutes in a day
+function calLevel(min) { return min <= 0 ? 0 : min < 30 ? 1 : min < 90 ? 2 : min < 180 ? 3 : 4; }
+const isStreakDay = d => d.has_data && d.deep_focus_blocks > 0;   // at least one 25-min focus block
+
+async function refreshCalendar() {
+  let data;
+  try { data = await getJson("/api/days?device=" + q(DEVICE) + "&days=28"); }
+  catch (err) { $("streak-text").textContent = err.status === 404 ? "No data yet" : "Could not load (" + err.message + ")"; return; }
+  const days = data.days || [];
+  if (!days.length) return;
+
+  // Streaks: today counts if it already qualifies; otherwise the streak runs up to yesterday
+  let current = 0;
+  for (let i = days.length - 1; i >= 0; i--) {
+    if (isStreakDay(days[i])) current++;
+    else if (i === days.length - 1) continue;   // today not done yet
+    else break;
+  }
+  let best = 0, run = 0;
+  for (const d of days) { run = isStreakDay(d) ? run + 1 : 0; best = Math.max(best, run); }
+  const withData = days.filter(d => d.has_data);
+  const totalFocus = withData.reduce((a, d) => a + d.focused_min, 0);
+  $("streak-text").textContent = "Current streak " + current + " day" + (current === 1 ? "" : "s") + " · best " + best +
+    " · " + totalFocus.toLocaleString() + " focused min over the last 4 weeks";
+
+  // Line the first day up under its weekday (Mon first)
+  const [y, m, dd] = days[0].date.split("-").map(Number);
+  const lead = (new Date(y, m - 1, dd).getDay() + 6) % 7;
+  const todayStr = days[days.length - 1].date;
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push('<div class="cal-day blank"></div>');
+  for (const d of days) {
+    const dayNum = Number(d.date.slice(8));
+    const cls = ["cal-day", d.has_data ? "lvl" + calLevel(d.focused_min) : "nodata"];
+    if (d.date === todayStr) cls.push("today");
+    if (isStreakDay(d)) cls.push("streak");
+    const tip = formatDay(d.date) + (d.has_data
+      ? ": " + d.focused_min + " min focused of " + d.desk_time_min + " at the desk, longest block " + d.longest_focus_block_min +
+        " min, " + d.breaks_taken + " breaks, " + d.distractions + " distractions"
+      : ": no data");
+    cells.push('<div class="' + cls.join(" ") + '" data-tip="' + escapeHtml(tip) + '" title="' + escapeHtml(tip) + '">' + dayNum + "</div>");
+  }
+  $("calendar").innerHTML = cells.join("");
+}
+
+// Tap or hover a day to show its numbers under the calendar (title tooltips do not work on phones)
+["mouseover", "click"].forEach(ev => $("calendar").addEventListener(ev, e => {
+  const cell = e.target.closest(".cal-day[data-tip]");
+  if (cell) $("calendar-detail").textContent = cell.dataset.tip;
+}));
+
 // ---------- history charts ----------
 
 // Average readings into buckets of `stepS` seconds. A bucket whose values are all
@@ -389,6 +457,9 @@ async function refreshHistory() {
     rebootMarkers = (data.events || []).filter(e => e.event === "boot").map(e => ({ x: tsMs(e), reason: e.reason || "unknown" }));
 
     setChart(charts.temp, toPoints(rows, "temp_c", cfg.every), fromMs, toMs);
+    setChart(charts.light, toPoints(rows, "light_pct", cfg.every), fromMs, toMs);
+    setChart(charts.motion, toPoints(rows, "motion_rms_g", cfg.every).map(p => ({ x: p.x, y: p.y === null ? null : p.y * 1000 })), fromMs, toMs);
+    drawTimeline(rows, fromMs, toMs);
     setChart(charts.rssi, toPoints(rows, "rssi_dbm", cfg.every), fromMs, toMs);
     setChart(charts.heap, toPoints(rows, "free_heap", cfg.every).map(p => ({ x: p.x, y: p.y === null ? null : p.y / 1024 })), fromMs, toMs);
 
@@ -399,12 +470,30 @@ async function refreshHistory() {
         (temps.length ? ". Range " + Math.min(...temps).toFixed(1) + " to " + Math.max(...temps).toFixed(1) + " °C" : "") +
         (rebootMarkers.length ? ". Dashed purple lines are device reboots." : ".") +
         " Breaks in the line are missing readings.";
-    $("health-range").textContent = "Same range as the temperature chart (" + cfg.label + ")";
+    $("health-range").textContent = "Same range as the trends above (" + cfg.label + ")";
   } catch (err) {
     $("history-note").textContent = err.status === 404 ? "No data yet." : "Could not load history (" + err.message + ").";
   } finally {
     historyBusy = false;
   }
+}
+
+// Focus state strip: the range is cut into 120 slices, each coloured by the state
+// that most of its readings had (grey = away, empty = no readings in that slice).
+function drawTimeline(rows, fromMs, toMs) {
+  const N = 120, slice = (toMs - fromMs) / N;
+  const counts = Array.from({ length: N }, () => ({ focused: 0, restless: 0, away: 0 }));
+  for (const r of rows) {
+    const i = Math.floor((tsMs(r) - fromMs) / slice);
+    if (i >= 0 && i < N && r.state in counts[i]) counts[i][r.state]++;
+  }
+  $("state-timeline").innerHTML = counts.map((c, i) => {
+    const total = c.focused + c.restless + c.away;
+    const st = total === 0 ? "none" : Object.keys(c).reduce((a, b) => (c[b] > c[a] ? b : a));
+    const at = new Date(fromMs + i * slice).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const tip = total === 0 ? at + ": no data" : at + ": " + STATE_LABEL[st] + " (" + c.focused + " focused, " + c.restless + " restless, " + c.away + " away readings)";
+    return '<span class="st-' + st + '" title="' + escapeHtml(tip) + '"></span>';
+  }).join("");
 }
 
 function setRange(newRange) {
@@ -420,14 +509,20 @@ document.querySelectorAll(".range button").forEach(b => b.addEventListener("clic
 // ---------- start ----------
 
 charts.temp = makeChart("temp-chart", "Temperature", "#d1495b", "°C", true);
+charts.light = makeChart("light-chart", "Light", "#bf8700", "%", false);
+charts.motion = makeChart("motion-chart", "Motion", "#8250df", "mg", false);
+charts.light.options.scales.y.min = 0; charts.light.options.scales.y.max = 100;
+charts.motion.options.scales.y.min = 0;
 charts.rssi = makeChart("rssi-chart", "Wi-Fi signal", "#0969da", "dBm", false);
 charts.heap = makeChart("heap-chart", "Free RAM", "#1a7f37", "KB", false);
 
 refreshLatest();
 refreshReliability();
 refreshAdvice();
+refreshCalendar();
 setRange("1h");
 setInterval(refreshLatest, LATEST_EVERY_MS);
 setInterval(refreshReliability, RELIABILITY_EVERY_MS);
 setInterval(refreshAdvice, 10 * 60000);
+setInterval(refreshCalendar, 10 * 60000);
 setInterval(updateLastSeen, 1000);
