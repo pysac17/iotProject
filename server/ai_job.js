@@ -12,8 +12,8 @@
 // during the 72-hour test.
 //
 // LLM settings in server/.env (the key never leaves the server):
-//   LLM_API_KEY=...          Anthropic (sk-ant-...) or OpenAI (sk-...) key. Empty = rule-based advice.
-//   LLM_PROVIDER=anthropic   optional: anthropic | openai (otherwise guessed from the key)
+//   LLM_API_KEY=...          Anthropic (sk-ant-...), OpenAI (sk-...) or Gemini (AIza... or AQ...) key. Empty = rule-based advice.
+//   LLM_PROVIDER=gemini      optional: anthropic | openai | gemini (otherwise guessed from the key)
 //   LLM_MODEL=...            optional: defaults below
 const fs = require('fs');
 const path = require('path');
@@ -28,7 +28,7 @@ const LONG_BREAK_S = 60 * 60;          // away for over an hour = not a break, t
 const FOCUS_BLOCK_S = 25 * 60;         // a "deep focus block" is 25+ min focused without a break
 const HOT_C = 26, COLD_C = 19, DIM_PCT = 25;
 const ADVICE_FILE = path.join(db.DATA_DIR, 'advice.jsonl');
-const DEFAULT_MODELS = { anthropic: 'claude-haiku-5-5', openai: 'gpt-4o-mini' };
+const DEFAULT_MODELS = { anthropic: 'claude-haiku-5-5', openai: 'gpt-4o-mini', gemini: 'gemini-3.8-flash' };
 
 // ---------- small helpers ----------
 
@@ -217,7 +217,8 @@ function buildPrompt(summary) {
 function pickProvider() {
   const key = process.env.LLM_API_KEY || '';
   if (!key) return null;
-  const provider = (process.env.LLM_PROVIDER || (key.startsWith('sk-ant-') ? 'anthropic' : 'openai')).toLowerCase();
+  const guessed = key.startsWith('sk-ant-') ? 'anthropic' : (key.startsWith('AIza') || key.startsWith('AQ.')) ? 'gemini' : 'openai';
+  const provider = (process.env.LLM_PROVIDER || guessed).toLowerCase();
   return { provider, key, model: process.env.LLM_MODEL || DEFAULT_MODELS[provider] };
 }
 
@@ -229,6 +230,17 @@ async function callLLM({ system, user }, cfg) {
         body: { model: cfg.model, max_tokens: 700, system, messages: [{ role: 'user', content: user }] },
         text: j => (j.content || []).filter(c => c.type === 'text').map(c => c.text).join(''),
       }
+    : cfg.provider === 'gemini'
+    ? {
+        url: (process.env.LLM_BASE_URL || 'https://generativelanguage.googleapis.com') + `/v1beta/models/${cfg.model}:generateContent`,
+        headers: { 'x-goog-api-key': cfg.key },
+        body: {
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: 'user', parts: [{ text: user }] }],
+          generationConfig: { maxOutputTokens: 8192, responseMimeType: 'application/json' },
+        },
+        text: j => (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(''),
+      }
     : {
         url: (process.env.LLM_BASE_URL || 'https://api.openai.com') + '/v1/chat/completions',
         headers: { authorization: 'Bearer ' + cfg.key },
@@ -238,7 +250,7 @@ async function callLLM({ system, user }, cfg) {
 
   for (let attempt = 1; attempt <= 2; attempt++) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 30000);
+    const timer = (cfg.provider === 'gemini' ? null : setTimeout(() => ctrl.abort(), 30000));
     try {
       const res = await fetch(req.url, {
         method: 'POST', signal: ctrl.signal,
