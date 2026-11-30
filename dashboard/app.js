@@ -1,6 +1,6 @@
 // Person 3: dashboard logic.
 //   /api/latest       live temperature, online status, Wi-Fi and RAM   (every 5 s)
-//   /api/history      temperature, Wi-Fi and RAM charts for 1 h / 24 h / 72 h
+//   /api/history      focus strip and charts for 1 h / 24 h / 72 h, or one whole day (?date=)
 //   /api/reliability  uptime, delivery, gaps, reboots, server downtime (every 60 s)
 //   /api/advice       daily AI advice written by server/ai_job.js         (every 10 min)
 //   /api/days         one row per day for the focus calendar              (every 10 min)
@@ -21,6 +21,7 @@ const RANGES = {
   "1h":  { minutes: 60,   every: null, refreshMs: 30000,  label: "last hour" },
   "24h": { minutes: 1440, every: 60,   refreshMs: 180000, label: "last 24 hours, one point per minute" },
   "72h": { minutes: 4320, every: 300,  refreshMs: 300000, label: "last 72 hours, one point per 5 minutes" },
+  "day": { minutes: 1440, every: 60,   refreshMs: 60000,  label: "one point per minute" },
 };
 
 const $ = id => document.getElementById(id);
@@ -31,8 +32,10 @@ let lastAgeS = null;
 let lastFetchAt = null;
 let historyTimer = null;
 let historyBusy = false;
+let historyAgain = false;   // a refresh was asked for while one was loading: run it once that one ends
 const charts = {};
-let rebootMarkers = [];   // [{ x: ms, reason }] drawn on the temperature chart
+let eventMarkers = [];    // [{ x: ms, kind, text }] drawn on the temperature chart and the focus strip
+let dayDate = null;       // YYYY-MM-DD shown by the "Day" range (local calendar day)
 
 $("device-id").textContent = DEVICE;
 
@@ -68,9 +71,19 @@ function formatDateTime(iso) {
 
 function formatTick(ms) {
   const d = new Date(ms);
-  if (range === "1h") return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (range === "1h" || range === "day") return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
+
+function localDateStr(ms) {
+  const d = new Date(ms);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function shiftDate(date, days) {
+  const [y, m, d] = date.split("-").map(Number);
+  return localDateStr(new Date(y, m - 1, d + days).getTime());
+}
+dayDate = localDateStr(Date.now());
 
 function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -331,7 +344,7 @@ async function refreshCalendar() {
       ? ": " + d.focused_min + " min focused of " + d.desk_time_min + " at the desk, longest block " + d.longest_focus_block_min +
         " min, " + d.breaks_taken + " breaks, " + d.distractions + " distractions"
       : ": no data");
-    cells.push('<div class="' + cls.join(" ") + '" data-tip="' + escapeHtml(tip) + '" title="' + escapeHtml(tip) + '">' + dayNum + "</div>");
+    cells.push('<div class="' + cls.join(" ") + '" data-date="' + d.date + '" data-tip="' + escapeHtml(tip) + '" title="' + escapeHtml(tip) + '">' + dayNum + "</div>");
   }
   $("calendar").innerHTML = cells.join("");
 }
@@ -341,6 +354,14 @@ async function refreshCalendar() {
   const cell = e.target.closest(".cal-day[data-tip]");
   if (cell) $("calendar-detail").textContent = cell.dataset.tip;
 }));
+// Clicking a day opens it in the trends card's Day view
+$("calendar").addEventListener("click", e => {
+  const cell = e.target.closest(".cal-day[data-date]");
+  if (!cell) return;
+  setDay(cell.dataset.date);
+  if (range !== "day") setRange("day");
+  $("state-timeline").scrollIntoView({ behavior: "smooth", block: "center" });
+});
 
 // ---------- history charts ----------
 
@@ -372,22 +393,39 @@ function toPoints(rows, field, stepS) {
   return out;
 }
 
-// Draws a dashed vertical line for each device reboot on the temperature chart
+// Events from the device: reboots, session start/stop (button 1) and distractions (button 2)
+const EVENT_INFO = {
+  boot:          { glyph: "↻", color: "#8250df", label: "Reboot" },
+  session_start: { glyph: "▶", color: "#0969da", label: "Session start" },
+  session_stop:  { glyph: "■", color: "#1f2328", label: "Session stop" },
+  distraction:   { glyph: "⚑", color: "#cf222e", label: "Distraction" },
+};
+function toMarkers(events) {
+  return (events || []).filter(e => EVENT_INFO[e.event] && Number.isFinite(tsMs(e))).sort((a, b) => tsMs(a) - tsMs(b))
+    .map(e => ({ x: tsMs(e), kind: e.event,
+      text: EVENT_INFO[e.event].label + (e.event === "boot" ? " (" + (e.reason || "unknown") + ")" : "") }));
+}
+
+// Vertical lines for each event on the temperature chart: dashed for reboots, thin for button events
 const rebootPlugin = {
   id: "rebootMarkers",
   afterDatasetsDraw(chart, args, opts) {
     if (!opts.show) return;
     const { ctx, chartArea: a, scales: { x } } = chart;
     ctx.save();
-    ctx.strokeStyle = "#8250df";
-    ctx.fillStyle = "#8250df";
-    ctx.setLineDash([4, 4]);
     ctx.font = "11px system-ui, sans-serif";
-    for (const m of rebootMarkers) {
+    for (const m of eventMarkers) {
       if (m.x < x.min || m.x > x.max) continue;
+      const info = EVENT_INFO[m.kind];
       const px = x.getPixelForValue(m.x);
+      ctx.strokeStyle = ctx.fillStyle = info.color;
+      ctx.globalAlpha = m.kind === "boot" ? 1 : 0.55;
+      ctx.setLineDash(m.kind === "boot" ? [4, 4] : []);
+      ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke();
-      ctx.fillText("reboot: " + m.reason, Math.min(px + 4, a.right - 90), a.top + 12);
+      ctx.globalAlpha = 1;
+      if (m.kind === "boot") ctx.fillText("reboot", Math.min(px + 4, a.right - 40), a.top + 12);
+      else ctx.fillText(info.glyph, px - 4, a.top + 12);
     }
     ctx.restore();
   },
@@ -395,7 +433,7 @@ const rebootPlugin = {
 Chart.register(rebootPlugin);
 
 // Put time labels on round local times: every 10 min (1 h), 4 h (24 h) or 12 h (72 h)
-const TICK_STEP_MS = { "1h": 10 * 60000, "24h": 4 * 3600000, "72h": 12 * 3600000 };
+const TICK_STEP_MS = { "1h": 10 * 60000, "24h": 4 * 3600000, "72h": 12 * 3600000, "day": 3 * 3600000 };
 function roundTicks(axis) {
   const step = TICK_STEP_MS[range];
   const tz = -new Date().getTimezoneOffset() * 60000;   // so ticks land on local hours
@@ -426,7 +464,7 @@ function makeChart(canvasId, label, color, unit, showReboots) {
       scales: {
         x: { type: "linear", afterBuildTicks: roundTicks,
              ticks: { maxRotation: 0, autoSkip: true, autoSkipPadding: 12, callback: v => formatTick(v) } },
-        y: { title: { display: true, text: unit } },
+        y: { title: { display: true, text: unit }, ticks: { callback: v => +Number(v).toFixed(2) } },
       },
     },
   });
@@ -434,47 +472,61 @@ function makeChart(canvasId, label, color, unit, showReboots) {
 
 function setChart(chart, points, fromMs, toMs) {
   chart.data.datasets[0].data = points;
+  // A nearly flat line (e.g. steady temperature) gets at least a 1-unit tall axis, not a microscopic one
+  const ys = points.map(p => p.y).filter(v => v !== null);
+  const y = chart.options.scales.y;
+  if (y.max === undefined || y._autoPad) {
+    const lo = ys.length ? Math.min(...ys) : 0, hi = ys.length ? Math.max(...ys) : 1;
+    const pad = hi - lo < 1 ? (1 - (hi - lo)) / 2 : 0;
+    y.suggestedMin = lo - pad; y.suggestedMax = hi + pad; y._autoPad = true;
+  }
   chart.options.scales.x.min = fromMs;
   chart.options.scales.x.max = toMs;
   chart.update();
 }
 
 async function refreshHistory() {
-  if (historyBusy) return;
+  if (historyBusy) { historyAgain = true; return; }
   historyBusy = true;
   const cfg = RANGES[range];
   const rangeAtStart = range;
   try {
-    let url = "/api/history?device=" + q(DEVICE) + "&minutes=" + cfg.minutes;
-    if (cfg.every) url += "&every=" + cfg.every;
+    const dayAtStart = dayDate;
+    let url = "/api/history?device=" + q(DEVICE);
+    url += range === "day" ? "&date=" + dayDate : "&minutes=" + cfg.minutes + (cfg.every ? "&every=" + cfg.every : "");
     const data = await getJson(url);
-    if (range !== rangeAtStart) return;   // user switched range while loading
+    if (range !== rangeAtStart || (range === "day" && dayDate !== dayAtStart)) return;   // user switched while loading
 
     const rows = (data.telemetry || []).filter(r => Number.isFinite(tsMs(r))).sort((a, b) => tsMs(a) - tsMs(b));
-    const toMs = Date.now();
-    const fromMs = toMs - cfg.minutes * 60000;
+    const toMs = range === "day" ? data.to : Date.now();
+    const fromMs = range === "day" ? data.from : toMs - cfg.minutes * 60000;
 
-    rebootMarkers = (data.events || []).filter(e => e.event === "boot").map(e => ({ x: tsMs(e), reason: e.reason || "unknown" }));
+    eventMarkers = toMarkers(data.events);
+    showEvents(eventMarkers, range === "day");
+    showDaySummary(range === "day" ? data.summary : null);
 
     setChart(charts.temp, toPoints(rows, "temp_c", cfg.every), fromMs, toMs);
     setChart(charts.light, toPoints(rows, "light_pct", cfg.every), fromMs, toMs);
     setChart(charts.motion, toPoints(rows, "motion_rms_g", cfg.every).map(p => ({ x: p.x, y: p.y === null ? null : p.y * 1000 })), fromMs, toMs);
     drawTimeline(rows, fromMs, toMs);
+    drawTimelineMarks(fromMs, toMs);
     setChart(charts.rssi, toPoints(rows, "rssi_dbm", cfg.every), fromMs, toMs);
     setChart(charts.heap, toPoints(rows, "free_heap", cfg.every).map(p => ({ x: p.x, y: p.y === null ? null : p.y / 1024 })), fromMs, toMs);
 
     const temps = rows.map(r => num(r.temp_c)).filter(v => v !== null);
+    const label = range === "day" ? formatDay(dayDate) + ", " + cfg.label : cfg.label;
     $("history-note").textContent = rows.length === 0
-      ? "No readings in the " + cfg.label + "."
-      : rows.length.toLocaleString() + " readings, " + cfg.label +
+      ? "No readings " + (range === "day" ? "on " + formatDay(dayDate) : "in the " + cfg.label) + "."
+      : rows.length.toLocaleString() + " readings, " + label +
         (temps.length ? ". Range " + Math.min(...temps).toFixed(1) + " to " + Math.max(...temps).toFixed(1) + " °C" : "") +
-        (rebootMarkers.length ? ". Dashed purple lines are device reboots." : ".") +
+        (eventMarkers.length ? ". Lines on the temperature chart mark events (dashed purple = reboot)." : ".") +
         " Breaks in the line are missing readings.";
-    $("health-range").textContent = "Same range as the trends above (" + cfg.label + ")";
+    $("health-range").textContent = "Same range as the trends above (" + label + ")";
   } catch (err) {
     $("history-note").textContent = err.status === 404 ? "No data yet." : "Could not load history (" + err.message + ").";
   } finally {
     historyBusy = false;
+    if (historyAgain) { historyAgain = false; refreshHistory(); }
   }
 }
 
@@ -496,9 +548,66 @@ function drawTimeline(rows, fromMs, toMs) {
   }).join("");
 }
 
+// Event glyphs on top of the focus strip
+function drawTimelineMarks(fromMs, toMs) {
+  $("timeline-marks").innerHTML = eventMarkers.filter(m => m.x >= fromMs && m.x <= toMs).map(m => {
+    const left = (100 * (m.x - fromMs) / (toMs - fromMs)).toFixed(2);
+    const tip = new Date(m.x).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) + ": " + m.text;
+    return '<b class="mk-' + m.kind + '" style="left:' + left + '%" title="' + escapeHtml(tip) + '">' + EVENT_INFO[m.kind].glyph + "</b>";
+  }).join("");
+}
+
+function showEvents(markers, openIt) {
+  $("events-box").hidden = markers.length === 0;
+  $("events-title").textContent = "Events in this range (" + markers.length + ")";
+  if (openIt) $("events-box").open = true;
+  $("event-list").innerHTML = markers.map(m => {
+    const at = new Date(m.x).toLocaleString([], range === "day" || range === "1h"
+      ? { hour: "2-digit", minute: "2-digit" } : { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    return '<li><time>' + escapeHtml(at) + '</time><b class="mk mk-' + m.kind + '">' + EVENT_INFO[m.kind].glyph + "</b>" + escapeHtml(m.text) + "</li>";
+  }).join("");
+}
+
+// The day's numbers, from the same summary the AI advice uses
+function showDaySummary(s) {
+  const box = $("day-summary");
+  box.hidden = !s;
+  if (!s) return;
+  if (s.empty) { box.innerHTML = '<span class="chip">No desk time recorded on ' + escapeHtml(formatDay(dayDate)) + "</span>"; return; }
+  const chip = (label, value) => value == null ? "" : '<span class="chip">' + escapeHtml(label) + " <b>" + escapeHtml(value) + "</b></span>";
+  box.innerHTML =
+    chip("At the desk", s.first_at_desk + "–" + s.last_at_desk) +
+    chip("Focused", s.focused_min + " of " + s.desk_time_min + " min (" + s.focused_share_pct + "%)") +
+    chip("Restless", s.restless_min + " min") +
+    chip("Longest focus block", s.longest_focus_block_min + " min") +
+    chip("Breaks", s.breaks_taken) +
+    chip("Longest without a break", s.longest_without_break_min + " min") +
+    chip("Sessions", s.timer_sessions_started) +
+    chip("Distractions", s.distractions_logged) +
+    (s.temp_c ? chip("Temp", s.temp_c.min + "–" + s.temp_c.max + " °C") : "") +
+    chip("Avg light", s.avg_light_pct == null ? null : s.avg_light_pct + "%") +
+    chip("Readings received", s.data_coverage_pct + "%");
+}
+
+function setDay(date) {
+  const today = localDateStr(Date.now());
+  dayDate = date > today ? today : date;
+  $("day-date").value = dayDate;
+  $("day-date").max = today;
+  $("day-next").disabled = dayDate >= today;
+  $("day-today").disabled = dayDate === today;
+  if (range === "day") refreshHistory();
+}
+$("day-prev").addEventListener("click", () => setDay(shiftDate(dayDate, -1)));
+$("day-next").addEventListener("click", () => setDay(shiftDate(dayDate, 1)));
+$("day-today").addEventListener("click", () => setDay(localDateStr(Date.now())));
+$("day-date").addEventListener("change", e => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) setDay(e.target.value); });
+
 function setRange(newRange) {
   range = newRange;
   document.querySelectorAll(".range button").forEach(b => b.classList.toggle("active", b.dataset.range === range));
+  $("day-pick").hidden = range !== "day";
+  if (range !== "day") showDaySummary(null);
   clearInterval(historyTimer);
   historyTimer = setInterval(refreshHistory, RANGES[range].refreshMs);
   refreshHistory();
@@ -520,6 +629,7 @@ refreshLatest();
 refreshReliability();
 refreshAdvice();
 refreshCalendar();
+setDay(dayDate);
 setRange("1h");
 setInterval(refreshLatest, LATEST_EVERY_MS);
 setInterval(refreshReliability, RELIABILITY_EVERY_MS);

@@ -1,7 +1,7 @@
 // Person 2: ingestion API for the desk device.
 //   POST /api/telemetry  telemetry or button event (needs X-Device-Key header)
 //   GET  /api/latest     latest reading + online/offline   ?device=g20-desk-01
-//   GET  /api/history    readings + events for charts       ?device=g20-desk-01&minutes=60
+//   GET  /api/history    readings + events for charts       ?device=g20-desk-01&minutes=60  (or &date=YYYY-MM-DD for one whole day)
 //   GET  /api/reliability uptime, expected vs received, gaps  ?device=g20-desk-01&hours=72&interval=10
 //   GET  /api/advice     daily AI advice (Person 3, ai_job.js)  ?device=g20-desk-01&days=7
 //   GET  /api/days       one row per day for the focus calendar    ?device=g20-desk-01&days=28
@@ -183,6 +183,17 @@ function handleHistory(res, url) {
   const device = url.searchParams.get('device') || db.devices()[0];
   const minutes = Math.min(Math.max(Number(url.searchParams.get('minutes')) || 60, 1), 7 * 24 * 60);
   if (!device) return send(res, 404, { ok: false, error: 'no devices yet' });
+  // ?date=YYYY-MM-DD: one whole local day (midnight to midnight) plus that day's summary
+  const date = url.searchParams.get('date');
+  if (date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return send(res, 400, { ok: false, error: 'date must be YYYY-MM-DD' });
+    const [y, m, d] = date.split('-').map(Number);
+    const from = new Date(y, m - 1, d).getTime(), to = new Date(y, m - 1, d + 1).getTime();
+    const inDay = r => Date.parse(r.ts) < to;
+    const { by_hour, ...summary } = aiJob.summarizeDay(device, date);
+    return send(res, 200, { ok: true, device, date, from, to, summary,
+      telemetry: db.history(device, from).filter(inDay), events: db.eventsSince(device, from).filter(inDay) });
+  }
   const since = Date.now() - minutes * 60000;
   return send(res, 200, { ok: true, device, minutes, telemetry: db.history(device, since), events: db.eventsSince(device, since) });
 }
