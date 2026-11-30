@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Person 2: quick checks for the ingestion API. Start the server first: npm start
+# sachi: quick checks for the ingestion API. Start the server first: npm start
 # Usage: ./test_api.sh [base-url] [device-key]
 BASE=${1:-http://localhost:8080}
 KEY=${2:-change-me}

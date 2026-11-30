@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Person 2: runs the server for the 72-hour test.
+# sachi: runs the server for the 72-hour test.
 #   - restarts it within 5 s if it ever crashes
 #   - keeps the Mac awake (caffeinate) while it runs
 #   - logs every restart to data/restarts.log

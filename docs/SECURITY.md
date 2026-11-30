@@ -1,4 +1,4 @@
-# Security (Person 2: device to server link)
+# Security (sachi: device to server link)
 
 What protects the readings between the ESP32 and the server, and how to set it up.
 

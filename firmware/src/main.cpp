@@ -1,4 +1,4 @@
-// Person 1: non-blocking main loop that ties the modules together (no delay() in loop()).
+// collin: non-blocking main loop that ties the modules together (no delay() in loop()).
 #include <Arduino.h>
 
 #include "sensors.h"
@@ -155,7 +155,7 @@ void loop() {
 }
 
 // -----------------------------------------------------------------------------
-// Placeholder networking until Person 2's net.cpp defines these. They are weak,
+// Placeholder networking until sachi's net.cpp defines these. They are weak,
 // so the real versions in net.cpp replace them with no change here.
 // -----------------------------------------------------------------------------
 __attribute__((weak)) void netBegin() {

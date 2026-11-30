@@ -13,17 +13,17 @@ sends telemetry over Wi-Fi to a Node.js server, and shows AI break advice on a w
 
 ## Who owns what
 
-| Person | Files |
+| Name | Files |
 | --- | --- |
-| Person 1: ESP32 sensing and on-device logic | `firmware/src/sensors.cpp`, `motion.cpp`, `focus_state.cpp`, `ui.cpp`, `main.cpp` |
-| Person 2: ESP32 networking, server API, reliability and security | `firmware/src/net.cpp`, `server/server.js`, `db.js`, `security.js`, `reliability*.js`, `make_cert.sh`, `register_device.js`, `docs/` |
-| Person 3: AI and dashboard | `server/ai_job.js`, `dashboard/*` |
+| Collin: ESP32 sensing and on-device logic | `firmware/src/sensors.cpp`, `motion.cpp`, `focus_state.cpp`, `ui.cpp`, `main.cpp` |
+| Sachi: ESP32 networking, server API, reliability and security | `firmware/src/net.cpp`, `server/server.js`, `db.js`, `security.js`, `reliability*.js`, `make_cert.sh`, `register_device.js`, `docs/` |
+| Hitha: AI and dashboard | `server/ai_job.js`, `dashboard/*` |
 
 ## Agreements between the parts
 
-- **Person 1 and Person 2:** `firmware/include/telemetry.h` holds the `Telemetry` struct.
-  Person 1 fills it in; Person 2's `sendTelemetry()` turns it into JSON.
-- **Person 2 and Person 3:** the server exposes `GET /api/latest`, `GET /api/history` and
+- **Collin and Sachi:** `firmware/include/telemetry.h` holds the `Telemetry` struct.
+  Collin fills it in; Sachi's `sendTelemetry()` turns it into JSON.
+- **Sachi and Hitha:** the server exposes `GET /api/latest`, `GET /api/history` and
   `GET /api/advice`. Return sample data first so the dashboard can be built right away.
 - The JSON format is in the progress report's Data schema section.
 

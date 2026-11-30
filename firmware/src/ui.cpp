@@ -1,4 +1,4 @@
-// Person 1: see include/ui.h
+// collin: see include/ui.h
 #include "ui.h"
 
 #include <SPI.h>

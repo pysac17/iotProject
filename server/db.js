@@ -1,4 +1,4 @@
-// Person 2: storage for telemetry, button events and the server's own log.
+// sachi: storage for telemetry, button events and the server's own log.
 // Append-only JSON Lines files in server/data/ plus an in-memory index.
 // Swap for a real database later without changing server.js (same functions).
 //

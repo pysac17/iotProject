@@ -1,4 +1,4 @@
-// Person 1: see include/motion.h
+// collin: see include/motion.h
 #include "motion.h"
 
 namespace {

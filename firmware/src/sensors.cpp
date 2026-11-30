@@ -1,4 +1,4 @@
-// Person 1: see include/sensors.h
+// collin: see include/sensors.h
 #include "sensors.h"
 
 #include <Wire.h>

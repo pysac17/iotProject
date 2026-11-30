@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Person 2: HTTPS for the device -> server link, with our own small certificate authority (CA).
+# sachi: HTTPS for the device -> server link, with our own small certificate authority (CA).
 #
 #   npm run make-cert                  certificate for this laptop's current Wi-Fi IP
 #   npm run make-cert -- 172.20.10.4   or name the IP(s) / host names yourself

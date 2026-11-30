@@ -1,5 +1,5 @@
 #pragma once
-// Person 1: OLED, status LEDs, buzzer and button.
+// collin: OLED, status LEDs, buzzer and button.
 //
 // BUTTON_1: start / stop a focus session.   BUTTON_2: log a distraction.
 // Any press while the break alert is showing just silences it.

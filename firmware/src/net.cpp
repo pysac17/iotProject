@@ -1,4 +1,4 @@
-// Person 2: Wi-Fi link, offline queue, watchdog, credentials and message signing. See include/net.h.
+// sachi: Wi-Fi link, offline queue, watchdog, credentials and message signing. See include/net.h.
 #include "net.h"
 #include <WiFi.h>
 #include <WiFiClientSecure.h>

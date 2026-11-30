@@ -1,6 +1,6 @@
 # Architecture decision records (device link, server, reliability, security)
 
-Short records of the decisions Person 2 made, why, and what we gave up. Status of all: accepted.
+Short records of the decisions sachi made, why, and what we gave up. Status of all: accepted.
 
 ## ADR-1: HTTP POST of JSON instead of MQTT
 - **Context:** One board talks to one server we run ourselves. The dashboard and AI job read from the same server.

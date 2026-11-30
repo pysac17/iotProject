@@ -1,4 +1,4 @@
-// Person 3: daily AI advice.
+// hitha: daily AI advice.
 //   1. summarize one day of a device's data (aggregates only: minutes per state, focus blocks,
 //      breaks, distractions, temperature and light; no names, no raw readings)
 //   2. build the prompt and call the LLM once per device per day (never per request)

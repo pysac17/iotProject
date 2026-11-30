@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Person 2: checks the reliability report against a simulated 6-hour run with
+// sachi: checks the reliability report against a simulated 6-hour run with
 // known failures, so we know it explains real gaps correctly.
 //   npm run test:reliability
 const assert = require('assert');

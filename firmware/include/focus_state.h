@@ -1,5 +1,5 @@
 #pragma once
-// Person 1: focused / restless / away state machine and session timer.
+// collin: focused / restless / away state machine and session timer.
 #include <Arduino.h>
 #include "telemetry.h"
 

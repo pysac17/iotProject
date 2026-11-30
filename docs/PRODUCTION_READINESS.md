@@ -1,4 +1,4 @@
-# Production readiness (Person 2: server, link and reliability)
+# Production readiness (sachi: server, link and reliability)
 
 For the Final Report. Numbers come from our design: one reading every 10 s per board, about
 330 bytes per stored row, and about 15 MB of server RAM per 50,000 rows (measured with Node).
@@ -47,13 +47,13 @@ Load per board: 8,640 messages a day, about 2.9 MB a day stored, about 87 MB a m
 | Certificate expires (397 days) or IP not in it | Device shows TLS error | Queued as above | Device log | `npm run make-cert`, restart server |
 | Board's key not registered or wrong | Server logs `refused, missing signature` | Messages refused (401) and dropped on the device | Server log; device `rejected` count | `npm run register` with the key the board prints |
 | Too many requests (429) | Nothing | Device retries after 5 s | 429 in device log | Automatic |
-| AI provider down (Person 3) | Advice panel shows rule-based advice | Readings unaffected | `ai_job` log | Automatic fallback |
+| AI provider down (hitha) | Advice panel shows rule-based advice | Readings unaffected | `ai_job` log | Automatic fallback |
 
 ## Cloud cost (US East, monthly, server side only)
 
 Prices: EC2 t4g.small (2 vCPU, 2 GiB) $0.0168/hour, about $12.26/month; EBS gp3 storage $0.08/GB-month;
 incoming data is free. AWS IoT Core: $0.08 per million connection-minutes and about $1 per million messages
-(5 KB each). The AI advice cost is in Person 3's section.
+(5 KB each). The AI advice cost is in hitha's section.
 
 | | 1 board | 100 boards | 1,000 boards |
 | --- | --- | --- | --- |

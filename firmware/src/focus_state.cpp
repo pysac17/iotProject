@@ -1,4 +1,4 @@
-// Person 1: see include/focus_state.h
+// collin: see include/focus_state.h
 #include "focus_state.h"
 
 using namespace FocusCfg;

@@ -1,5 +1,5 @@
 #pragma once
-// Person 1: photoresistor, BMP280 and MPU-6050.
+// collin: photoresistor, BMP280 and MPU-6050.
 #include <Arduino.h>
 #include "iot_pins.h"
 

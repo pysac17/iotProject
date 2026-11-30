@@ -1,4 +1,4 @@
-// Person 2: turns the logs into the numbers the 72-hour reliability write-up needs:
+// sachi: turns the logs into the numbers the 72-hour reliability write-up needs:
 // uptime, messages expected vs received, every gap with its likely cause, reboots,
 // server downtime and device health. Used by GET /api/reliability and by
 // `npm run report` (reliability_report.js).

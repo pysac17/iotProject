@@ -1,4 +1,4 @@
-// Person 2: checks that a message really came from our board.
+// sachi: checks that a message really came from our board.
 //
 // Each board signs the exact request body with the private key inside its ATECC608A
 // (ECDSA P-256 over SHA-256, sent as 128 hex chars r||s in the X-Signature header).

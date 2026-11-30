@@ -1,4 +1,4 @@
-// Person 3: dashboard logic.
+// Hitha's: dashboard logic.
 //   /api/latest       live temperature, online status, Wi-Fi and RAM   (every 5 s)
 //   /api/history      focus strip and charts for 1 h / 24 h / 72 h, or one whole day (?date=)
 //   /api/reliability  uptime, delivery, gaps, reboots, server downtime (every 60 s)

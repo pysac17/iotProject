@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Person 2: writes the reliability section's numbers from the logs.
+// sachi: writes the reliability section's numbers from the logs.
 //
 //   npm run report                                   whole log, device g20-desk-01
 //   npm run report -- --from 2026-11-20T18:00:00Z --to 2026-11-23T18:00:00Z

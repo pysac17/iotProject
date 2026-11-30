@@ -1,9 +1,9 @@
-// Person 2: ingestion API for the desk device.
+// sachi: ingestion API for the desk device.
 //   POST /api/telemetry  telemetry or button event (needs X-Device-Key header)
 //   GET  /api/latest     latest reading + online/offline   ?device=g20-desk-01
 //   GET  /api/history    readings + events for charts       ?device=g20-desk-01&minutes=60  (or &date=YYYY-MM-DD for one whole day)
 //   GET  /api/reliability uptime, expected vs received, gaps  ?device=g20-desk-01&hours=72&interval=10
-//   GET  /api/advice     daily AI advice (Person 3, ai_job.js)  ?device=g20-desk-01&days=7
+//   GET  /api/advice     daily AI advice (hitha, ai_job.js)  ?device=g20-desk-01&days=7
 //   GET  /api/days       one row per day for the focus calendar    ?device=g20-desk-01&days=28
 //   GET  /health         server check
 //   GET  /               the dashboard (files in ../dashboard)
@@ -210,7 +210,7 @@ function handleReliability(res, url) {
   return send(res, 200, { ok: true, ...result });
 }
 
-// Person 3: saved daily advice, newest day first (the LLM runs once a day, never per request)
+// hitha: saved daily advice, newest day first (the LLM runs once a day, never per request)
 function handleAdvice(res, url) {
   const device = url.searchParams.get('device') || db.devices()[0];
   if (!device) return send(res, 404, { ok: false, error: 'no devices yet' });
@@ -295,7 +295,7 @@ console.log(n ? `${n} board(s) registered: their messages must be signed` : 'No 
 // Heartbeat: lets the reliability report tell "server down" apart from "device down".
 setInterval(() => db.logServer('alive'), HEARTBEAT_MS).unref();
 
-// Person 3: daily AI advice. Every 10 min, make yesterday's advice for any device that has none yet,
+// hitha: daily AI advice. Every 10 min, make yesterday's advice for any device that has none yet,
 // so it runs once a day per device (shortly after midnight, or soon after the server starts).
 const runAdvice = () => aiJob.runDaily().catch(e => console.error('ai_job:', e.message));
 setTimeout(runAdvice, 30 * 1000).unref();

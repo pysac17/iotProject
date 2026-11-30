@@ -2,13 +2,13 @@
 #include <Arduino.h>
 #include "telemetry.h"
 
-// Person 2: Wi-Fi link and sending data to the server.
+// sachi: Wi-Fi link and sending data to the server.
 //
-// Interface agreed between Person 1 and Person 2. main.cpp has weak placeholder
+// Interface agreed between collin and sachi. main.cpp has weak placeholder
 // versions so the firmware builds without net.cpp; the real ones in net.cpp
 // replace them automatically.
 //
-// How Person 1 uses it from main.cpp:
+// How collin uses it from main.cpp:
 //   setup():  netBegin();
 //   loop():   netLoop();                       // every pass, never blocks for long
 //             every 10 s:  sendTelemetry(t);    // t = the filled-in Telemetry struct

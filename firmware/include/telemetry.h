@@ -1,6 +1,6 @@
 #pragma once
 #include <Arduino.h>
-// Shared between Person 1 (fills it in) and Person 2 (sends it as JSON).
+// Shared between collin (fills it in) and sachi (sends it as JSON).
 // Fields match the progress report's Data schema.
 
 enum class FocusState { Focused, Restless, Away };

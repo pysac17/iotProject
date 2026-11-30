@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Person 2: registers a board's ATECC608A public key, so the server checks its signatures.
+// sachi: registers a board's ATECC608A public key, so the server checks its signatures.
 //   npm run register -- g20-desk-01 <128 hex chars>     (the device prints this exact line at boot,
 //                                                        or type `pubkey` in the Serial Monitor)
 //   npm run register -- --list

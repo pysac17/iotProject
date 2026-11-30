@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Person 2: security checks for the ingestion API (signatures, replays, HTTPS).
+// sachi: security checks for the ingestion API (signatures, replays, HTTPS).
 //   npm run test:security
 // Starts its own server on spare ports with a throwaway data folder, certificates and
 // devices.json, so it never touches real data. Needs openssl (for the test certificates).
