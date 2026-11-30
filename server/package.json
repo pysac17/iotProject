@@ -9,7 +9,10 @@
     "report": "node reliability_report.js",
     "test": "./test_api.sh",
     "test:reliability": "node test_reliability.js",
-    "ai-job": "node ai_job.js"
+    "ai-job": "node ai_job.js",
+    "test:security": "node test_security.js",
+    "register": "node register_device.js",
+    "make-cert": "./make_cert.sh"
   },
   "dependencies": {},
   "engines": {

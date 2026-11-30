@@ -11,8 +11,10 @@ by `npm run report`. Current draw is measured by hand with a USB power meter.
 2. **Server laptop.** Plugged into the wall, on the same Wi-Fi, lid open (or closed with an external
    display), macOS updates postponed. Note its IP: `ipconfig getifaddr en0`. If the router lets you,
    reserve that IP for the laptop so it cannot change mid-test.
-3. **Firmware.** In `firmware/include/secrets.h` set the home Wi-Fi, `SERVER_URL "http://<laptop IP>:8080"`
-   and the device key. Pull the latest `main`, upload, and note the commit (`git log -1 --oneline`).
+3. **Firmware.** Pull the latest `main`, upload, and note the commit (`git log -1 --oneline`). In the Serial Monitor
+   type `provision` and enter the home Wi-Fi, `http://<laptop IP>:8080` (or `https://<laptop IP>:8443` after
+   `npm run make-cert`) and the device key. Run the `npm run register -- ...` line the board prints, then type `status`
+   and check `signing: ATECC608A slot 0`.
 4. **Device power.** A USB wall adapter (5 V, at least 1 A), not the laptop's USB port.
    Put the USB power meter between the adapter and the ESP32 cable.
 5. **Rehearsal (30-60 min, optional but recommended).** Start the server, check data arrives, then

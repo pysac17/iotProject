@@ -26,8 +26,14 @@
 //   - A watchdog (hardware timer) reboots the ESP32 if loop() stops calling netLoop()
 //     for 30 s; the next boot event then says reason "app_watchdog".
 //   - Wi-Fi reconnects by itself with backoff (2 s, 4 s ... 60 s).
-//   - SERVER_URL may be http:// or https://. For https:// define SERVER_ROOT_CA
-//     (the server's root certificate, PEM) in secrets.h.
+//
+// Security:
+//   - Credentials (Wi-Fi, server URL, device key) live in NVS, typed in once over serial on
+//     first boot. Nothing secret is compiled in. Serial commands: status, pubkey, provision, forget.
+//   - Every message is signed by the ATECC608A (slot 0 key, never leaves the chip) and sent with
+//     an X-Signature header; the server checks it with the board's registered public key.
+//   - The server URL may be http:// or https://. For https:// run `npm run make-cert` in server/,
+//     which writes firmware/include/server_ca.h, and rebuild.
 //
 // sendTelemetry() adds device, ts, seq, rssi_dbm, uptime_s, free_heap, queued and dropped.
 
@@ -43,3 +49,4 @@ bool     sendEvent(const char* event);      // "session_start", "session_stop" o
 size_t   netQueued();                       // messages waiting to be sent
 uint32_t netDropped();                      // messages lost because the queue was full
 uint32_t netRejected();                     // messages the server refused (bad data / key)
+bool     netSigning();                      // messages signed by the ATECC608A?

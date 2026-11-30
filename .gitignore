@@ -8,7 +8,10 @@ compile_commands.json
 
 # Secrets: never commit these
 firmware/include/secrets.h
+firmware/include/server_ca.h
 server/.env
+server/certs/
+server/devices.json
 
 # Node
 node_modules/

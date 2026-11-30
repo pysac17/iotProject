@@ -6,13 +6,17 @@
 //   GET  /api/advice     daily AI advice (Person 3, ai_job.js)  ?device=g20-desk-01&days=7
 //   GET  /health         server check
 //   GET  /               the dashboard (files in ../dashboard)
+// Security: device key (X-Device-Key), ATECC608A signature (X-Signature, see security.js),
+// stale/replayed messages refused, and HTTPS on HTTPS_PORT when server/certs/ exists (make_cert.sh).
 // No npm packages needed: run with `node server.js` (Node 18+).
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const db = require('./db');
 const { analyze } = require('./reliability');
 const aiJob = require('./ai_job');
+const security = require('./security');
 
 // ---------- config from server/.env (simple KEY=value lines) ----------
 const envFile = path.join(__dirname, '.env');
@@ -28,6 +32,12 @@ const RATE_LIMIT_PER_MIN = 240;  // normal: 6/min; after an outage the device ca
 const MAX_BODY_BYTES = 2048;     // a telemetry message is ~250 bytes
 const ONLINE_WINDOW_MS = 60 * 1000; // 6 missed 10 s messages = offline
 const HEARTBEAT_MS = 60 * 1000;     // server writes "alive" to data/server.jsonl this often
+const MAX_AGE_S = 3 * 3600;         // older messages are refused (replays); the device queue holds ~66 min
+const MAX_FUTURE_S = 5 * 60;        // device clock this far ahead = something is wrong
+const HTTPS_PORT = Number(process.env.HTTPS_PORT || 8443);
+const CERT_DIR = process.env.CERT_DIR || path.join(__dirname, 'certs');
+// DEVICE_HTTPS_ONLY=1: devices must use HTTPS (plain HTTP POSTs are refused, except from this laptop for tests)
+const DEVICE_HTTPS_ONLY = process.env.DEVICE_HTTPS_ONLY === '1';
 
 if (DEVICE_KEYS.size === 0) {
   console.warn('WARNING: DEVICE_API_KEYS is empty in server/.env, so every POST will be rejected.');
@@ -82,6 +92,8 @@ function allow(key) {
 }
 
 // ---------- helpers ----------
+const isLoopback = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+
 function send(res, status, body) {
   res.writeHead(status, {
     'Content-Type': 'application/json',
@@ -106,6 +118,9 @@ function readBody(req) {
 
 // ---------- routes ----------
 async function handleTelemetry(req, res) {
+  if (DEVICE_HTTPS_ONLY && !req.socket.encrypted && !isLoopback(req)) {
+    return send(res, 403, { ok: false, error: `use HTTPS (port ${HTTPS_PORT}); plain HTTP is turned off for devices` });
+  }
   const key = req.headers['x-device-key'];
   if (!key || !DEVICE_KEYS.has(key)) return send(res, 401, { ok: false, error: 'missing or unknown X-Device-Key' });
   if (!allow(key)) return send(res, 429, { ok: false, error: `rate limit: max ${RATE_LIMIT_PER_MIN} messages per minute` });
@@ -120,17 +135,37 @@ async function handleTelemetry(req, res) {
   const { kind, errors } = validate(msg);
   if (errors.length) return send(res, 400, { ok: false, errors });
 
+  // Signed by this board's ATECC608A? Required once the board's public key is registered.
+  const sig = security.checkSignature(msg.device, raw, req.headers['x-signature']);
+  if (sig === 'missing' || sig === 'bad') {
+    console.warn(`${msg.device}: seq ${msg.seq} refused, ${sig} signature`);
+    return send(res, 401, { ok: false, error: `${sig} X-Signature (this board's key is registered, so messages must be signed by it)` });
+  }
+
+  // Replay protection: the signature proves who wrote a message, not when it was sent.
+  // Too old, from the future, or from before the board's last boot (its queue is in RAM,
+  // so nothing from an earlier boot can still be on its way) = refused.
+  const age = (Date.now() - Date.parse(msg.ts)) / 1000;
+  if (age > MAX_AGE_S) return send(res, 400, { ok: false, error: `ts is more than ${MAX_AGE_S / 3600} h old (replayed or very late message)` });
+  if (age < -MAX_FUTURE_S) return send(res, 400, { ok: false, error: 'ts is in the future (device clock wrong?)' });
+
   const isBoot = msg.event === 'boot';
+  if (!isBoot && db.beforeLastBoot(msg.device, msg.ts)) {
+    return send(res, 400, { ok: false, error: 'ts is from before the board last booted (replayed message)' });
+  }
   const { missed, duplicate } = db.checkSeq(msg.device, msg.seq, isBoot);
   // A duplicate is a retry whose first reply was lost: answer 200 so the device
   // stops retrying, but do not store it twice.
   if (duplicate) return send(res, 200, { ok: true, kind, seq: msg.seq, duplicate: true });
-  if (isBoot) console.log(`${msg.device}: boot, reset reason ${msg.reason || 'unknown'}`);
+  if (isBoot) {
+    db.noteBoot(msg.device, msg.ts);
+    console.log(`${msg.device}: boot, reset reason ${msg.reason || 'unknown'}, ${sig === 'ok' ? 'signed' : 'NOT signed'}, ${req.socket.encrypted ? 'HTTPS' : 'HTTP'}`);
+  }
   if (missed > 0) console.warn(`${msg.device}: ${missed} message(s) missing before seq ${msg.seq}`);
 
   const now = new Date();
   const delay_s = Math.max(0, Math.round((now - Date.parse(msg.ts)) / 1000));
-  const row = { ...msg, received_at: now.toISOString(), delay_s };
+  const row = { ...msg, received_at: now.toISOString(), delay_s, signed: sig === 'ok', tls: !!req.socket.encrypted };
   if (kind === 'event') db.saveEvent(row); else db.saveTelemetry(row);
   return send(res, 200, { ok: true, kind, seq: msg.seq, missed });
 }
@@ -184,29 +219,46 @@ function serveStatic(res, file) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
+async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost');
   try {
     if (req.method === 'GET' && STATIC[url.pathname]) return serveStatic(res, STATIC[url.pathname]);
-    if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, X-Device-Key' }); return res.end(); }
+    if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, X-Device-Key, X-Signature' }); return res.end(); }
     if (req.method === 'POST' && url.pathname === '/api/telemetry') return await handleTelemetry(req, res);
     if (req.method === 'GET' && url.pathname === '/api/latest') return handleLatest(res, url);
     if (req.method === 'GET' && url.pathname === '/api/history') return handleHistory(res, url);
     if (req.method === 'GET' && url.pathname === '/api/reliability') return handleReliability(res, url);
     if (req.method === 'GET' && url.pathname === '/api/advice') return handleAdvice(res, url);
-    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, uptime_s: Math.round(process.uptime()) });
+    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, uptime_s: Math.round(process.uptime()), https: !!tlsServer, registered_boards: security.keys().size });
     return send(res, 404, { ok: false, error: 'not found' });
   } catch (e) {
     console.error(e);
     return send(res, 500, { ok: false, error: 'server error' });
   }
-});
+}
+
+const server = http.createServer(handle);
+
+// HTTPS with our own CA (npm run make-cert). The ESP32 checks this certificate against
+// firmware/include/server_ca.h, so nobody on the Wi-Fi can read or change the readings.
+let tlsServer = null;
+const certFile = path.join(CERT_DIR, 'server.pem'), keyFile = path.join(CERT_DIR, 'server.key');
+if (fs.existsSync(certFile) && fs.existsSync(keyFile)) {
+  tlsServer = https.createServer({ cert: fs.readFileSync(certFile), key: fs.readFileSync(keyFile), minVersion: 'TLSv1.2' }, handle);
+} else if (DEVICE_HTTPS_ONLY) {
+  console.warn('WARNING: DEVICE_HTTPS_ONLY=1 but server/certs/ is missing (run npm run make-cert), so devices cannot send.');
+}
 
 db.init();
 server.listen(PORT, () => {
   console.log(`desk-focus server listening on http://localhost:${PORT}  (dashboard at /)`);
-  db.logServer('start', { pid: process.pid, port: PORT });
+  db.logServer('start', { pid: process.pid, port: PORT, https_port: tlsServer ? HTTPS_PORT : null });
 });
+if (tlsServer) {
+  tlsServer.listen(HTTPS_PORT, () => console.log(`HTTPS for devices on https://<this laptop's IP>:${HTTPS_PORT}${DEVICE_HTTPS_ONLY ? ' (plain HTTP refused for devices)' : ''}`));
+}
+const n = security.keys().size;
+console.log(n ? `${n} board(s) registered: their messages must be signed` : 'No boards registered (npm run register): signatures are not checked yet');
 
 // Heartbeat: lets the reliability report tell "server down" apart from "device down".
 setInterval(() => db.logServer('alive'), HEARTBEAT_MS).unref();

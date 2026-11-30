@@ -16,7 +16,7 @@ sends telemetry over Wi-Fi to a Node.js server, and shows AI break advice on a w
 | Person | Files |
 | --- | --- |
 | Person 1: ESP32 sensing and on-device logic | `firmware/src/sensors.cpp`, `motion.cpp`, `focus_state.cpp`, `ui.cpp`, `main.cpp` |
-| Person 2: ESP32 networking and server API | `firmware/src/net.cpp`, `server/server.js`, `server/db.js` |
+| Person 2: ESP32 networking, server API, reliability and security | `firmware/src/net.cpp`, `server/server.js`, `db.js`, `security.js`, `reliability*.js`, `make_cert.sh`, `register_device.js`, `docs/` |
 | Person 3: AI and dashboard | `server/ai_job.js`, `dashboard/*` |
 
 ## Agreements between the parts
@@ -29,10 +29,16 @@ sends telemetry over Wi-Fi to a Node.js server, and shows AI break advice on a w
 
 ## Setup
 
-1. Copy `firmware/include/secrets.example.h` to `firmware/include/secrets.h` and fill in the Wi-Fi name and password,
-   `SERVER_URL` (`http://<laptop IP>:8080`) and `DEVICE_API_KEY`.
-2. Create `server/.env` with `PORT=8080` and `DEVICE_API_KEYS=<the same key>`.
-3. Never commit `secrets.h` or `.env` (they are in `.gitignore`).
+1. Create `server/.env` with `PORT=8080` and `DEVICE_API_KEYS=<a long random key>`, then `npm start` in `server/`.
+2. Build and upload the firmware. On first boot the Serial Monitor asks for the Wi-Fi name and password, the server URL
+   (`http://<laptop IP>:8080`), the device key and the device id, and stores them in the board's NVS flash.
+   Nothing secret goes in the code. (`secrets.h` from `secrets.example.h` still works as a development fallback.)
+3. The device prints `npm run register -- <device> <public key>`: run it in `server/` so the server checks
+   the board's ATECC608A signatures.
+4. Optional HTTPS: `npm run make-cert`, restart the server, rebuild, then type `provision` and use `https://<laptop IP>:8443`.
+5. Never commit `secrets.h`, `.env`, `devices.json`, `server/certs/` or `server_ca.h` (all in `.gitignore`).
+
+Serial Monitor commands: `status`, `pubkey`, `provision`, `forget`. Details: [`docs/SECURITY.md`](docs/SECURITY.md).
 
 ## Running
 
@@ -43,6 +49,9 @@ sends telemetry over Wi-Fi to a Node.js server, and shows AI break advice on a w
 | API tests (server must be running) | `npm test` |
 | Reliability report from the logs | `npm run report` (options: `-- --from <ISO> --to <ISO> --interval 10`) |
 | Check the report logic against a simulated run | `npm run test:reliability` |
+| Security tests (signatures, replays, HTTPS) | `npm run test:security` |
+| Register a board's signing key | `npm run register -- <device> <public key hex>` (`-- --list` to list) |
+| Make the HTTPS certificates | `npm run make-cert` (or `-- <IP>`) |
 
 Firmware: build and upload with PlatformIO from the repo root.
 
@@ -50,7 +59,7 @@ Firmware: build and upload with PlatformIO from the repo root.
 
 | Endpoint | What it returns |
 | --- | --- |
-| `POST /api/telemetry` | Stores a reading or event. Needs the `X-Device-Key` header. 200 = stored (or a duplicate already stored), 400 = bad data, 401 = bad key, 429 = too many. |
+| `POST /api/telemetry` | Stores a reading or event. Needs `X-Device-Key`, and `X-Signature` once the board is registered. 200 = stored (or a duplicate already stored), 400 = bad data or a stale/replayed message, 401 = bad key or signature, 403 = HTTP when `DEVICE_HTTPS_ONLY=1`, 429 = too many. Also on HTTPS port 8443 when `server/certs/` exists. |
 | `GET /api/latest?device=g20-desk-01` | Newest reading, plus `online` (a reading in the last 60 s) and `age_s` |
 | `GET /api/history?device=g20-desk-01&minutes=60` | Readings and events in that window, oldest first, by device time |
 | `GET /api/reliability?device=g20-desk-01&hours=72&interval=10` | Uptime, messages expected vs received, gaps with causes, reboots, server downtime, health |
@@ -69,5 +78,16 @@ Data is stored as append-only JSON Lines in `server/data/` (`telemetry.jsonl`, `
 - **Wi-Fi reconnect (device):** automatic, with backoff from 2 s up to 60 s.
 - **Gap and duplicate detection (server):** sequence numbers per boot; duplicates are acknowledged but stored once.
 - **Server heartbeat (server):** a line in `data/server.jsonl` every 60 s, so the report can tell server downtime from device downtime.
+
+## Security features
+
+- **No secrets in code:** credentials in NVS, typed in over serial on first boot.
+- **Signed messages:** every message signed by the ATECC608A; the server refuses unsigned, changed or wrong-key messages from registered boards.
+- **Replay protection:** duplicates stored once; messages older than 3 h, from the future or from before the last boot refused.
+- **HTTPS:** our own CA (`npm run make-cert`); the ESP32 trusts only it and checks the host name.
+- **Rate limit and size limit** on the API.
+
+For the Final Report and handoff: [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) (scaling, server failure
+modes, cloud cost) and [`docs/handoff/`](docs/handoff) (decision records, test plan, bill of materials).
 
 See [`docs/RELIABILITY_TEST.md`](docs/RELIABILITY_TEST.md) for running the 72-hour test and [`docs/RUNBOOK.md`](docs/RUNBOOK.md) for fixing problems.
