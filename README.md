@@ -27,18 +27,73 @@ sends telemetry over Wi-Fi to a Node.js server, and shows AI break advice on a w
   `GET /api/advice`. Return sample data first so the dashboard can be built right away.
 - The JSON format is in the progress report's Data schema section.
 
-## Setup
+## Quick start (from a fresh clone)
 
-1. Create `server/.env` with `PORT=8080` and `DEVICE_API_KEYS=<a long random key>`, then `npm start` in `server/`.
-2. Build and upload the firmware. On first boot the Serial Monitor asks for the Wi-Fi name and password, the server URL
-   (`http://<laptop IP>:8080`), the device key and the device id, and stores them in the board's NVS flash.
-   Nothing secret goes in the code. (`secrets.h` from `secrets.example.h` still works as a development fallback.)
-3. The device prints `npm run register -- <device> <public key>`: run it in `server/` so the server checks
-   the board's ATECC608A signatures.
-4. Optional HTTPS: `npm run make-cert`, restart the server, rebuild, then type `provision` and use `https://<laptop IP>:8443`.
-5. Never commit `secrets.h`, `.env`, `devices.json`, `server/certs/` or `server_ca.h` (all in `.gitignore`).
+**You need:** the course kit wired as below, a laptop with [Node.js 18+](https://nodejs.org) and
+VS Code with the [PlatformIO](https://platformio.org) extension, and a 2.4 GHz Wi-Fi network that both the
+laptop and the ESP32 can join (not UCInet or eduroam). No npm packages are needed.
 
-Serial Monitor commands: `status`, `pubkey`, `provision`, `forget`. Details: [`docs/SECURITY.md`](docs/SECURITY.md).
+### 1. Wire the kit
+
+| Part | ESP32 pin |
+| --- | --- |
+| BMP280 (0x76), MPU-6050 (0x68), ATECC608A Qwiic (0x60) | I2C: SDA 21, SCL 22, 3V3, GND |
+| SSD1306 OLED (SPI) | SCK 18, MOSI 23, CS 5, DC 16, RST 17 |
+| Photoresistor + 10 kOhm divider | GPIO 34 (ADC) |
+| LEDs red / yellow / green (220 Ohm each) | GPIO 2 / 4 / 15 |
+| Buttons (to GND, internal pull-up) | GPIO 32 (start/stop session), GPIO 33 (log distraction) |
+| Passive buzzer | GPIO 27 |
+
+Full pin map: `firmware/include/iot_pins.h`. Parts and prices: [`docs/handoff/BOM.md`](docs/handoff/BOM.md).
+
+### 2. Start the server
+
+```
+git clone https://github.com/pysac17/iotProject.git
+cd iotProject/server
+cp .env.example .env            # then edit .env
+openssl rand -hex 24            # paste the output as DEVICE_API_KEYS in .env
+npm start                       # dashboard at http://localhost:8080
+```
+
+`LLM_API_KEY` in `.env` is optional (Gemini, Anthropic or OpenAI). Without it the daily advice is rule-based.
+Find the laptop's IP with `ipconfig getifaddr en0` (Mac); allow Node through the firewall if asked.
+
+### 3. Flash the device
+
+1. Open the repo folder in VS Code (PlatformIO finds `platformio.ini` at the root). Do not create `secrets.h`.
+2. Upload, then open the Serial Monitor (115200). On first boot it asks for the Wi-Fi name and password,
+   the server URL (`http://<laptop IP>:8080`), the device key from `.env`, and the device id (press Enter
+   for `g20-desk-01`). These are stored in the board's NVS flash, never in the code.
+3. The board prints a line `npm run register -- g20-desk-01 <public key>`. Run it in `server/`, so the
+   server checks the ATECC608A signature on every message.
+
+### 4. Check it works
+
+- Serial Monitor: type `status`. Expect `Wi-Fi: connected` and `signing: ATECC608A slot 0`.
+- Server terminal: `g20-desk-01: boot, reset reason power_on, signed, HTTP`.
+- Browser: http://localhost:8080 shows the device online; press a button and it appears in the day view.
+- Tests (in `server/`, server running for the first): `npm test`, `npm run test:reliability`, `npm run test:security`.
+
+### Optional: HTTPS
+
+`npm run make-cert`, restart the server, upload the firmware again (it now includes `server_ca.h`), then type
+`provision` in the Serial Monitor and use `https://<laptop IP>:8443`.
+
+Serial Monitor commands: `status`, `pubkey`, `provision`, `forget`. Never commit `secrets.h`, `.env`,
+`devices.json`, `server/certs/` or `server_ca.h` (all in `.gitignore`). Details: [`docs/SECURITY.md`](docs/SECURITY.md).
+
+## Documentation
+
+| Document | What it covers |
+| --- | --- |
+| [`docs/handoff/ADR.md`](docs/handoff/ADR.md) | Architecture decision records |
+| [`docs/handoff/TEST_PLAN.md`](docs/handoff/TEST_PLAN.md) | Automated and on-board tests |
+| [`docs/handoff/BOM.md`](docs/handoff/BOM.md) | Bill of materials |
+| [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | On-call runbook: symptom, cause, check, fix |
+| [`docs/RELIABILITY_TEST.md`](docs/RELIABILITY_TEST.md) | How to run and report the 72-hour test |
+| [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) | Service levels, failure modes, scaling, cost |
+| [`docs/SECURITY.md`](docs/SECURITY.md) | Credentials, signing, HTTPS, what is not protected |
 
 ## Running
 
@@ -63,6 +118,8 @@ Firmware: build and upload with PlatformIO from the repo root.
 | `GET /api/latest?device=g20-desk-01` | Newest reading, plus `online` (a reading in the last 60 s) and `age_s` |
 | `GET /api/history?device=g20-desk-01&minutes=60` | Readings and events in that window, oldest first, by device time |
 | `GET /api/reliability?device=g20-desk-01&hours=72&interval=10` | Uptime, messages expected vs received, gaps with causes, reboots, server downtime, health |
+| `GET /api/advice?device=g20-desk-01&days=7` | Saved daily AI advice, newest first |
+| `GET /api/days?device=g20-desk-01&days=28` | One summary row per day, for the focus calendar |
 | `GET /health` | Server is up |
 
 Data is stored as append-only JSON Lines in `server/data/` (`telemetry.jsonl`, `events.jsonl`,

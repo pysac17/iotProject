@@ -219,7 +219,7 @@ function handleAdvice(res, url) {
   return send(res, 200, { ok: true, device, latest: advice[0] || null, advice });
 }
 
-// Person 3: one row per local day for the focus calendar (same daily summary the AI job uses)
+// hitha: one row per local day for the focus calendar (same daily summary the AI job uses)
 function handleDays(res, url) {
   const device = url.searchParams.get('device') || db.devices()[0];
   if (!device) return send(res, 404, { ok: false, error: 'no devices yet' });
